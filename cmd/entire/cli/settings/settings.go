@@ -49,6 +49,10 @@ type EntireSettings struct {
 	// Telemetry controls anonymous usage analytics.
 	// nil = not asked yet (show prompt), true = opted in, false = opted out
 	Telemetry *bool `json:"telemetry,omitempty"`
+
+	// RedactPaths controls whether absolute paths are redacted in checkpoints.
+	// nil or true = enabled (default), false = disabled
+	RedactPaths *bool `json:"redact_paths,omitempty"`
 }
 
 // Load loads the Entire settings from .entire/settings.json,
@@ -204,6 +208,15 @@ func mergeJSON(settings *EntireSettings, data []byte) error {
 		settings.Telemetry = &t
 	}
 
+	// Override redact_paths if present
+	if redactPathsRaw, ok := raw["redact_paths"]; ok {
+		var rp bool
+		if err := json.Unmarshal(redactPathsRaw, &rp); err != nil {
+			return fmt.Errorf("parsing redact_paths field: %w", err)
+		}
+		settings.RedactPaths = &rp
+	}
+
 	return nil
 }
 
@@ -253,6 +266,12 @@ func (s *EntireSettings) IsPushSessionsDisabled() bool {
 		return !boolVal // disabled = !push_sessions
 	}
 	return false
+}
+
+// IsPathRedactionEnabled checks if path redaction is enabled.
+// Returns true by default (nil or true), false only if explicitly disabled.
+func (s *EntireSettings) IsPathRedactionEnabled() bool {
+	return s.RedactPaths == nil || *s.RedactPaths
 }
 
 // Save saves the settings to .entire/settings.json.

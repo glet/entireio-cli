@@ -6,6 +6,205 @@ import (
 	"testing"
 )
 
+func TestPath_InsideProject(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	SetPathConfig(PathRedactionConfig{ProjectRoot: "/home/user/project"})
+	defer ClearPathConfig()
+
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"/home/user/project/src/main.go", "src/main.go"},
+		{"/home/user/project/file.txt", "file.txt"},
+		{"/home/user/project/deep/nested/file.ts", "deep/nested/file.ts"},
+		{"/home/user/project", "."},
+	}
+
+	for _, tt := range tests {
+		got := Path(tt.input)
+		if got != tt.want {
+			t.Errorf("Path(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestPath_OutsideProject(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	SetPathConfig(PathRedactionConfig{ProjectRoot: "/home/user/project"})
+	defer ClearPathConfig()
+
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"/home/user/.config/tool.json", "tool.json"},
+		{"/etc/passwd", "passwd"},
+		{"/home/other/file.txt", "file.txt"},
+		{"/tmp/test.log", "test.log"},
+	}
+
+	for _, tt := range tests {
+		got := Path(tt.input)
+		if got != tt.want {
+			t.Errorf("Path(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestPath_AlreadyRelative(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	SetPathConfig(PathRedactionConfig{ProjectRoot: "/home/user/project"})
+	defer ClearPathConfig()
+
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"src/main.go", "src/main.go"},
+		{"file.txt", "file.txt"},
+		{"./relative/path.js", "./relative/path.js"},
+		{"../parent/file.go", "../parent/file.go"},
+	}
+
+	for _, tt := range tests {
+		got := Path(tt.input)
+		if got != tt.want {
+			t.Errorf("Path(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestPath_NoConfig(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	ClearPathConfig()
+
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"/home/user/project/src/main.go", "/home/user/project/src/main.go"},
+		{"/etc/passwd", "/etc/passwd"},
+		{"relative/path.go", "relative/path.go"},
+	}
+
+	for _, tt := range tests {
+		got := Path(tt.input)
+		if got != tt.want {
+			t.Errorf("Path(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestJSONLContent_PathFields(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	SetPathConfig(PathRedactionConfig{ProjectRoot: "/home/user/project"})
+	defer ClearPathConfig()
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "file_path inside project",
+			input: `{"file_path":"/home/user/project/src/main.go","content":"hello"}`,
+			want:  `{"file_path":"src/main.go","content":"hello"}`,
+		},
+		{
+			name:  "file_path outside project",
+			input: `{"file_path":"/home/user/.config/settings.json","type":"config"}`,
+			want:  `{"file_path":"settings.json","type":"config"}`,
+		},
+		{
+			name:  "cwd field",
+			input: `{"cwd":"/home/user/project/src","command":"ls"}`,
+			want:  `{"cwd":"src","command":"ls"}`,
+		},
+		{
+			name:  "path field",
+			input: `{"path":"/home/user/project/file.txt"}`,
+			want:  `{"path":"file.txt"}`,
+		},
+		{
+			name:  "notebook_path field",
+			input: `{"notebook_path":"/home/user/project/analysis.ipynb"}`,
+			want:  `{"notebook_path":"analysis.ipynb"}`,
+		},
+		{
+			name:  "relative path unchanged",
+			input: `{"file_path":"src/main.go","content":"hello"}`,
+			want:  `{"file_path":"src/main.go","content":"hello"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		got, err := JSONLContent(tt.input)
+		if err != nil {
+			t.Fatalf("[%s] JSONLContent() error = %v", tt.name, err)
+		}
+		if got != tt.want {
+			t.Errorf("[%s] JSONLContent() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRedactEmbeddedPaths(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	SetPathConfig(PathRedactionConfig{ProjectRoot: "/home/user/project"})
+	defer ClearPathConfig()
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "path in prose",
+			input: "Reading file /home/user/project/src/main.go for analysis",
+			want:  "Reading file src/main.go for analysis",
+		},
+		{
+			name:  "multiple paths",
+			input: "Copied /home/user/project/a.txt to /home/user/project/b.txt",
+			want:  "Copied a.txt to b.txt",
+		},
+		{
+			name:  "path outside project",
+			input: "Config at /home/user/.config/app.json",
+			want:  "Config at app.json",
+		},
+		{
+			name:  "no paths",
+			input: "No paths here, just regular text",
+			want:  "No paths here, just regular text",
+		},
+		{
+			name:  "single slash not a path",
+			input: "Use forward/slash or back\\slash",
+			want:  "Use forward/slash or back\\slash",
+		},
+	}
+
+	for _, tt := range tests {
+		got := redactEmbeddedPaths(tt.input)
+		if got != tt.want {
+			t.Errorf("[%s] redactEmbeddedPaths() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRedactEmbeddedPaths_NoConfig(t *testing.T) {
+	// No t.Parallel() - modifies global pathConfig
+	ClearPathConfig()
+
+	input := "Reading file /home/user/project/src/main.go"
+	got := redactEmbeddedPaths(input)
+	if got != input {
+		t.Errorf("redactEmbeddedPaths() = %q, want unchanged %q", got, input)
+	}
+}
+
 // highEntropySecret is a string with Shannon entropy > 4.5 that will trigger redaction.
 const highEntropySecret = "sk-ant-api03-xK9mZ2vL8nQ5rT1wY4bC7dF0gH3jE6pA"
 

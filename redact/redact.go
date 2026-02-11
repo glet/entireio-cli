@@ -5,12 +5,96 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // secretPattern matches high-entropy strings that may be secrets.
 var secretPattern = regexp.MustCompile(`[A-Za-z0-9/+_=-]{10,}`)
+
+// unixAbsPathPattern matches Unix-style absolute paths in free text.
+// Captures paths starting with / followed by path segments.
+var unixAbsPathPattern = regexp.MustCompile(`(/(?:[^/\s"'<>|*?\[\]]+/)+[^/\s"'<>|*?\[\]]+)`)
+
+// Path redaction configuration
+var (
+	pathConfig   *PathRedactionConfig
+	pathConfigMu sync.RWMutex
+)
+
+// PathRedactionConfig holds configuration for path redaction.
+type PathRedactionConfig struct {
+	ProjectRoot string
+}
+
+// SetPathConfig sets the path redaction configuration.
+func SetPathConfig(config PathRedactionConfig) {
+	pathConfigMu.Lock()
+	defer pathConfigMu.Unlock()
+	pathConfig = &config
+}
+
+// ClearPathConfig clears the path redaction configuration.
+func ClearPathConfig() {
+	pathConfigMu.Lock()
+	defer pathConfigMu.Unlock()
+	pathConfig = nil
+}
+
+// GetPathConfig returns the current path redaction configuration (for testing).
+func GetPathConfig() *PathRedactionConfig {
+	pathConfigMu.RLock()
+	defer pathConfigMu.RUnlock()
+	if pathConfig == nil {
+		return nil
+	}
+	cfg := *pathConfig
+	return &cfg
+}
+
+// pathFields are JSON keys that contain file paths and should have path redaction applied.
+var pathFields = map[string]bool{
+	"file_path":       true,
+	"notebook_path":   true,
+	"path":            true,
+	"cwd":             true,
+	"transcript_path": true,
+}
+
+// Path transforms absolute paths based on project root.
+// This prevents leaking usernames and directory structures in checkpoints.
+// - Paths inside project root → relative path
+// - Paths outside project root → basename only
+// - Already relative or no config → unchanged
+func Path(absPath string) string {
+	pathConfigMu.RLock()
+	cfg := pathConfig
+	pathConfigMu.RUnlock()
+
+	if cfg == nil || !filepath.IsAbs(absPath) {
+		return absPath
+	}
+
+	normalizedPath := filepath.Clean(absPath)
+	normalizedRoot := filepath.Clean(cfg.ProjectRoot)
+
+	// Inside project → relative path
+	if strings.HasPrefix(normalizedPath, normalizedRoot+string(filepath.Separator)) {
+		if rel, err := filepath.Rel(normalizedRoot, normalizedPath); err == nil {
+			return rel
+		}
+	}
+
+	// Exact match with project root
+	if normalizedPath == normalizedRoot {
+		return "."
+	}
+
+	// Outside project → basename only
+	return filepath.Base(absPath)
+}
 
 // entropyThreshold is the minimum Shannon entropy for a string to be considered
 // a secret. 4.5 was chosen through trial and error: high enough to avoid false
@@ -18,22 +102,55 @@ var secretPattern = regexp.MustCompile(`[A-Za-z0-9/+_=-]{10,}`)
 // and tokens which tend to have entropy well above 5.0.
 const entropyThreshold = 4.5
 
-// String replaces high-entropy strings matching secretPattern with REDACTED.
+// String replaces high-entropy strings matching secretPattern with REDACTED,
+// and also redacts embedded absolute paths in free text.
 func String(s string) string {
-	locs := secretPattern.FindAllStringIndex(s, -1)
+	// First, redact embedded paths
+	result := redactEmbeddedPaths(s)
+
+	// Then, redact secrets
+	locs := secretPattern.FindAllStringIndex(result, -1)
 	if len(locs) == 0 {
-		return s
+		return result
 	}
 	var b strings.Builder
 	prev := 0
 	for _, loc := range locs {
-		b.WriteString(s[prev:loc[0]])
-		match := s[loc[0]:loc[1]]
+		b.WriteString(result[prev:loc[0]])
+		match := result[loc[0]:loc[1]]
 		if isSecret(match) {
 			b.WriteString("REDACTED")
 		} else {
 			b.WriteString(match)
 		}
+		prev = loc[1]
+	}
+	b.WriteString(result[prev:])
+	return b.String()
+}
+
+// redactEmbeddedPaths finds and redacts absolute paths embedded in free text.
+func redactEmbeddedPaths(s string) string {
+	pathConfigMu.RLock()
+	cfg := pathConfig
+	pathConfigMu.RUnlock()
+
+	if cfg == nil {
+		return s
+	}
+
+	locs := unixAbsPathPattern.FindAllStringIndex(s, -1)
+	if len(locs) == 0 {
+		return s
+	}
+
+	var b strings.Builder
+	prev := 0
+	for _, loc := range locs {
+		b.WriteString(s[prev:loc[0]])
+		match := s[loc[0]:loc[1]]
+		redacted := Path(match)
+		b.WriteString(redacted)
 		prev = loc[1]
 	}
 	b.WriteString(s[prev:])
@@ -107,11 +224,13 @@ func JSONLContent(content string) (string, error) {
 
 // collectJSONLReplacements walks a parsed JSON value and collects unique
 // (original, redacted) string pairs for values that need redaction.
+// Tracks the parent key to apply path redaction to known path fields.
 func collectJSONLReplacements(v any) [][2]string {
 	seen := make(map[string]bool)
 	var repls [][2]string
-	var walk func(v any)
-	walk = func(v any) {
+
+	var walkWithKey func(v any, parentKey string)
+	walkWithKey = func(v any, parentKey string) {
 		switch val := v.(type) {
 		case map[string]any:
 			if shouldSkipJSONLObject(val) {
@@ -121,21 +240,29 @@ func collectJSONLReplacements(v any) [][2]string {
 				if shouldSkipJSONLField(k) {
 					continue
 				}
-				walk(child)
+				walkWithKey(child, k)
 			}
 		case []any:
 			for _, child := range val {
-				walk(child)
+				walkWithKey(child, parentKey)
 			}
 		case string:
-			redacted := String(val)
+			var redacted string
+			if pathFields[parentKey] {
+				// Apply path redaction for known path fields
+				redacted = Path(val)
+			} else {
+				// Apply secret redaction (which includes embedded path redaction)
+				redacted = String(val)
+			}
 			if redacted != val && !seen[val] {
 				seen[val] = true
 				repls = append(repls, [2]string{val, redacted})
 			}
 		}
 	}
-	walk(v)
+
+	walkWithKey(v, "")
 	return repls
 }
 

@@ -347,6 +347,11 @@ func (s *GitStore) addTaskMetadataToTree(baseTreeHash plumbing.Hash, opts WriteT
 		// Add session transcript (with chunking support for large transcripts)
 		if opts.TranscriptPath != "" {
 			if transcriptContent, readErr := os.ReadFile(opts.TranscriptPath); readErr == nil {
+				// Redact secrets and paths from transcript
+				if redacted, redactErr := redact.JSONLBytes(transcriptContent); redactErr == nil {
+					transcriptContent = redacted
+				}
+
 				// Detect agent type from content for proper chunking
 				agentType := agent.DetectAgentTypeFromContent(transcriptContent)
 
@@ -382,6 +387,10 @@ func (s *GitStore) addTaskMetadataToTree(baseTreeHash plumbing.Hash, opts WriteT
 		// Add subagent transcript if available
 		if opts.SubagentTranscriptPath != "" && opts.AgentID != "" {
 			if agentContent, readErr := os.ReadFile(opts.SubagentTranscriptPath); readErr == nil {
+				// Redact secrets and paths from subagent transcript
+				if redacted, redactErr := redact.JSONLBytes(agentContent); redactErr == nil {
+					agentContent = redacted
+				}
 				if blobHash, blobErr := CreateBlobFromContent(s.repo, agentContent); blobErr == nil {
 					agentPath := taskMetadataDir + "/agent-" + opts.AgentID + ".jsonl"
 					entries[agentPath] = object.TreeEntry{
@@ -887,12 +896,11 @@ func addDirectoryToEntriesWithAbsPath(repo *git.Repository, dirPathAbs, dirPathR
 			return fmt.Errorf("failed to get relative path for %s: %w", path, err)
 		}
 
-		blobHash, mode, err := createBlobFromFile(repo, path)
+		treePath := filepath.Join(dirPathRel, relWithinDir)
+		blobHash, mode, err := createRedactedBlobFromFile(repo, path, treePath)
 		if err != nil {
 			return fmt.Errorf("failed to create blob for %s: %w", path, err)
 		}
-
-		treePath := filepath.Join(dirPathRel, relWithinDir)
 		entries[treePath] = object.TreeEntry{
 			Name: treePath,
 			Mode: mode,
