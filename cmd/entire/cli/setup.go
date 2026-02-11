@@ -858,46 +858,13 @@ func appendShellCompletion(rcFile, completionLine string) error {
 	return nil
 }
 
-// promptTelemetryConsent asks the user if they want to enable telemetry.
-// It modifies settings.Telemetry based on the user's choice or flags.
-// The caller is responsible for saving settings.
-func promptTelemetryConsent(settings *EntireSettings, telemetryFlag bool) error {
-	// Handle --telemetry=false flag first (always overrides existing setting)
-	if !telemetryFlag {
-		f := false
-		settings.Telemetry = &f
-		return nil
-	}
-
-	// Skip if already asked
-	if settings.Telemetry != nil {
-		return nil
-	}
-
-	// Skip if env var disables telemetry (record as disabled)
-	if os.Getenv("ENTIRE_TELEMETRY_OPTOUT") != "" {
-		f := false
-		settings.Telemetry = &f
-		return nil
-	}
-
-	consent := true // Default to Yes
-	form := NewAccessibleForm(
-		huh.NewGroup(
-			huh.NewConfirm().
-				Title("Help improve Entire CLI?").
-				Description("Share anonymous usage data. No code or personal info collected.").
-				Affirmative("Yes").
-				Negative("No").
-				Value(&consent),
-		),
-	)
-
-	if err := form.Run(); err != nil {
-		return fmt.Errorf("telemetry prompt: %w", err)
-	}
-
-	settings.Telemetry = &consent
+// promptTelemetryConsent is a no-op in this fork (telemetry disabled).
+// It always sets telemetry to false.
+//
+//nolint:unparam // Error return kept for interface compatibility
+func promptTelemetryConsent(settings *EntireSettings, _ bool) error {
+	f := false
+	settings.Telemetry = &f
 	return nil
 }
 

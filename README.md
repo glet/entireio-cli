@@ -177,7 +177,7 @@ Multiple AI sessions can run on the same commit. If you start a second session w
 | `--project`            | Write settings to `settings.json` even if it already exists        |
 | `--skip-push-sessions` | Disable automatic pushing of session logs on git push              |
 | `--strategy <name>`    | Strategy to use: `manual-commit` (default) or `auto-commit`        |
-| `--telemetry=false`    | Disable anonymous usage analytics                                  |
+| `--telemetry=false`    | No-op (telemetry removed in this fork)                             |
 
 **Examples:**
 
@@ -228,7 +228,7 @@ Personal overrides, gitignored by default:
 | `strategy`                           | `manual-commit`, `auto-commit`   | Session capture strategy                             |
 | `strategy_options.push_sessions`     | `true`, `false`                  | Auto-push `entire/checkpoints/v1` branch on git push |
 | `strategy_options.summarize.enabled` | `true`, `false`                  | Auto-generate AI summaries at commit time            |
-| `telemetry`                          | `true`, `false`                  | Send anonymous usage statistics to Posthog           |
+| `telemetry`                          | `true`, `false`                  | No-op (telemetry removed in this fork)               |
 
 ### Auto-Summarization
 

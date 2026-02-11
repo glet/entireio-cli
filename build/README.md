@@ -8,13 +8,14 @@ This fork removes phone-home functionality from the upstream `entireio/cli`:
 
 ### Removed: Telemetry
 
-The upstream CLI sends anonymous usage statistics to PostHog (EU endpoint). This fork replaces all telemetry functions with no-ops.
+The upstream CLI sends anonymous usage statistics to PostHog (EU endpoint). This fork replaces all telemetry functions with no-ops and removes the consent prompt.
 
 **Files changed:**
 - `cmd/entire/cli/telemetry/detached.go`
 - `cmd/entire/cli/telemetry/detached_unix.go`
 - `cmd/entire/cli/telemetry/detached_other.go`
 - `cmd/entire/cli/telemetry/detached_test.go`
+- `cmd/entire/cli/setup.go` (consent prompt removed)
 
 ### Removed: Version Check
 
