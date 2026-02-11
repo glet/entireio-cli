@@ -2,6 +2,31 @@
 
 Entire hooks into your git workflow to capture AI agent sessions on every push. Sessions are indexed alongside commits, creating a searchable record of how code was written in your repo.
 
+## Fork Changes
+
+This fork includes the following modifications:
+
+- **Path redaction** — Absolute paths in checkpoint metadata are redacted before pushing. Paths inside the project become relative (`src/main.go`), paths outside become basename only (`settings.json`). Prevents leaking usernames and directory structures. Enabled by default; disable with `redact_paths: false` in settings.
+- **Telemetry removed** — All telemetry code stubbed out. The `--telemetry` flag is a no-op.
+- **Version check removed** — No GitHub API calls to check for updates.
+- **Hooks use binary** — Claude Code hooks invoke `entire` binary directly instead of `go run`.
+
+### Building from Source
+
+Use the Docker build environment (no local Go installation required):
+
+```bash
+./build/build.sh build   # Build the binary
+./build/build.sh test    # Run unit tests
+./build/build.sh lint    # Run golangci-lint
+./build/build.sh fmt     # Format code
+./build/build.sh shell   # Interactive shell in container
+./build/build.sh clean   # Remove binary and Docker image
+
+# Install to PATH
+sudo cp entire /usr/local/bin/
+```
+
 ## Table of Contents
 
 - [Quick Start](#quick-start)
